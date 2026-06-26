@@ -1,42 +1,12 @@
 local completion = vim.g.completion_mode or "blink" -- or 'native'
 
 return {
-  -- Setup Copilot
+  -- nvim-cmp compatibility layer for blink.cmp (required by 99 plugin for blink support)
   {
-    "github/copilot.vim",
-    event = "VeryLazy",
-    config = function()
-      -- For copilot.vim
-      -- enable copilot for specific filetypes
-      vim.g.copilot_filetypes = {
-        ["TelescopePrompt"] = false,
-        ["grug-far"] = false,
-        ["grug-far-history"] = false,
-        ["copilot-chat"] = false,
-      }
-
-      -- Set to true to assume that copilot is already mapped
-      vim.g.copilot_assume_mapped = true
-      -- Set workspace folders
-      vim.g.copilot_workspace_folders = "~/Projects"
-
-      -- Setup keymaps
-      local keymap = vim.keymap.set
-      local opts = { silent = true }
-
-      -- Set <C-y> to accept copilot suggestion
-      keymap("i", "<C-y>", 'copilot#Accept("\\<CR>")', { expr = true, replace_keycodes = false })
-
-      -- Set <C-i> to accept line
-      keymap("i", "<C-i>", "<Plug>(copilot-accept-line)", opts)
-
-      -- Set <C-j> to next suggestion, <C-k> to previous suggestion
-      keymap("i", "<C-j>", "<Plug>(copilot-next)", opts)
-      keymap("i", "<C-k>", "<Plug>(copilot-previous)", opts)
-
-      -- Set <C-d> to dismiss suggestion
-      keymap("i", "<C-d>", "<Plug>(copilot-dismiss)", opts)
-    end,
+    "saghen/blink.compat",
+    -- use v2.* for blink.cmp v1.*
+    version = "2.*",
+    opts = {},
   },
   -- Autocomplete, refer to https://cmp.saghen.dev/#compared-to-built-in-completion for more information
   {
@@ -44,8 +14,7 @@ return {
     event = "InsertEnter",
     enable = completion == "blink",
     -- use a release tag to download pre-built binaries
-    -- version = "1.*",
-    branch = "main", -- NOTE: use main branch for latest features and fixes, use version tag for stable releases
+    version = "1.*",
     -- AND/OR build from source, requires nightly: https://rust-lang.github.io/rustup/concepts/channels.html#working-with-nightly-rust
     -- build = 'cargo build --release',
     -- If you use nix, you can build from source using latest nightly rust with:
@@ -110,7 +79,13 @@ return {
       },
       snippets = { preset = "luasnip" },
       sources = {
-        default = { "lsp", "path", "snippets", "buffer" },
+        default = { "lsp", "path", "snippets", "buffer", "cmp" },
+        providers = {
+          cmp = {
+            name = "cmp",
+            module = "blink.compat.source",
+          },
+        },
       },
       fuzzy = { implementation = "prefer_rust_with_warning" },
       -- Disable cmdline completions
@@ -138,7 +113,6 @@ return {
     opts = {
       library = {
         { path = "${3rd}/luv/library", words = { "vim%.uv" } },
-        { path = "snacks.nvim", words = { "Snacks" } },
         { path = "lazy.nvim", words = { "LazyVim" } },
       },
     },
@@ -182,24 +156,6 @@ return {
       },
     },
   },
-  -- Support copilot as source
-  {
-    "saghen/blink.cmp",
-    dependencies = { "fang2hou/blink-copilot" },
-    opts = {
-      sources = {
-        default = { "copilot" },
-        providers = {
-          copilot = {
-            name = "copilot",
-            module = "blink-copilot",
-            score_offset = 100,
-            async = true,
-          },
-        },
-      },
-    },
-  },
   -- Refactoring
   {
     "folke/which-key.nvim",
@@ -212,10 +168,12 @@ return {
     },
   },
   -- The Refactoring library based off the Refactoring book by Martin Fowler
+  -- v2.0+: uses operator-pending mode (functions return textobject strings)
   {
     "ThePrimeagen/refactoring.nvim",
     vscode = true,
     dependencies = {
+      { "lewis6991/async.nvim" },
       { "nvim-lua/plenary.nvim", vscode = true },
       { "nvim-treesitter/nvim-treesitter" },
     },
@@ -223,9 +181,7 @@ return {
       {
         "<leader>rm",
         function()
-          require("refactoring").select_refactor {
-            show_success_message = true,
-          }
+          require("refactoring").select_refactor()
         end,
         mode = { "n", "v" },
         desc = "Refactoring Menu",
@@ -233,116 +189,78 @@ return {
       {
         "<leader>re",
         function()
-          require("refactoring").refactor "Extract Function"
+          return require("refactoring").extract_func()
         end,
-        desc = "Extract",
+        desc = "Extract Function",
         mode = "x",
+        expr = true,
       },
       {
         "<leader>rf",
         function()
-          require("refactoring").refactor "Extract Function To File"
+          return require("refactoring").extract_func_to_file()
         end,
         desc = "Extract to file",
         mode = "x",
+        expr = true,
       },
       {
         "<leader>rv",
         function()
-          require("refactoring").refactor "Extract Variable"
+          return require("refactoring").extract_var()
         end,
         desc = "Extract variable",
         mode = "x",
+        expr = true,
       },
       {
         "<leader>ri",
         function()
-          require("refactoring").refactor "Inline Variable"
+          return require("refactoring").inline_var()
         end,
         desc = "Inline variable",
         mode = { "n", "x" },
+        expr = true,
       },
       {
         "<leader>rI",
         function()
-          require("refactoring").refactor "Inline Function"
+          return require("refactoring").inline_func()
         end,
         desc = "Inline function",
-        mode = { "n" },
-      },
-      {
-        "<leader>rb",
-        function()
-          require("refactoring").refactor "Extract Block"
-        end,
-        desc = "Extract block",
-      },
-      {
-        "<leader>rB",
-        function()
-          require("refactoring").refactor "Extract Block To File"
-        end,
-        desc = "Extract block to file",
+        mode = { "n", "x" },
+        expr = true,
       },
       -- Debug variable
       {
         "<leader>dv",
         function()
-          require("refactoring").debug.print_var {
-            show_success_message = true,
-            below = true,
-          }
+          return require("refactoring.debug").print_var { output_location = "below" } .. "iw"
         end,
         mode = { "n", "x" },
         desc = "Print below variables",
+        expr = true,
       },
       {
         "<leader>dV",
         function()
-          require("refactoring").debug.print_var {
-            show_success_message = true,
-            below = false,
-          }
+          return require("refactoring.debug").print_var { output_location = "above" } .. "iw"
         end,
         mode = { "n", "x" },
         desc = "Print above variables",
+        expr = true,
       },
       -- Clean up debugging
       {
         "<leader>dc",
         function()
-          require("refactoring").debug.cleanup {
-            force = true,
-            show_success_message = true,
-          }
+          return require("refactoring.debug").cleanup { restore_view = true } .. "ag"
         end,
         desc = "Clear debugging",
+        expr = true,
       },
     },
-    opts = {
-      prompt_func_return_type = {
-        go = false,
-        java = false,
-
-        cpp = false,
-        c = false,
-        h = false,
-        hpp = false,
-        cxx = false,
-      },
-      prompt_func_param_type = {
-        go = false,
-        java = false,
-
-        cpp = false,
-        c = false,
-        h = false,
-        hpp = false,
-        cxx = false,
-      },
-      printf_statements = {},
-      print_var_statements = {},
-    },
+    opts = {},
   },
   -- Code comment
   {
@@ -380,6 +298,7 @@ return {
           },
           u = ai.gen_spec.function_call(), -- u for "Usage"
           U = ai.gen_spec.function_call { name_pattern = "[%w_]" }, -- without dot in function name
+          g = require("mini.extra").gen_ai_spec.buffer(), -- g for "Global/buffer" (used with `ag` textobject)
         },
       }
     end,

@@ -5,16 +5,6 @@ local function calculate_with()
 end
 
 return {
-  -- Disable zen-mode and use no-neck-pain instead
-  {
-    "folke/snacks.nvim",
-    optional = true,
-    opts = {
-      zen = {
-        enabled = false,
-      },
-    },
-  },
   {
     "shortcuts/no-neck-pain.nvim",
     opts = {

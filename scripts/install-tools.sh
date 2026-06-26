@@ -1,4 +1,18 @@
 #!/bin/bash
+set -euo pipefail
+
+if [[ "${TINY_NVIM_INSTALL_TOOLS_ALLOW:-}" != "1" ]]; then
+    cat <<'EOF'
+This upstream tiny-nvim helper mutates global shell and tool state:
+- installs mise via curl
+- appends activation lines to shell config files
+- runs global mise, npm, uv, cargo, and apt installs
+
+It is kept here as an upstream reference. To run it intentionally, set:
+  TINY_NVIM_INSTALL_TOOLS_ALLOW=1 scripts/install-tools.sh
+EOF
+    exit 1
+fi
 
 # Check if mise is installed, if not install it
 if ! command -v mise &> /dev/null; then
@@ -11,66 +25,106 @@ if ! command -v mise &> /dev/null; then
     echo 'eval "$(mise activate)"' >> ~/.zshrc
     mkdir -p ~/.config/fish
     echo '' >> ~/.config/fish/config.fish
-    echo 'eval "$(mise activate)"' >> ~/.config/fish/config.fish
+    echo 'eval "mise activate fish | source"' >> ~/.config/fish/config.fish
     # Activate mise for current session
     eval "$(mise activate)"
 fi
 
-# Install tools with mise first
+# Install tools with mise first (per package installation)
 echo "Installing tools with mise..."
-mise use -g \
-  bat@latest \
-  black@latest \
-  bun@latest \
-  delta@latest \
-  difftastic@latest \
-  deno@latest \
-  fzf@latest \
-  fd@latest \
-  go@latest \
-  lazygit@latest \
-  lua-language-server@latest \
-  neovim@nightly \
-  node@lts \
-  rg@latest \
-  ruby@latest \
-  ruff@latest \
-  rye@latest \
-  stylua@latest \
-  ffmpeg@latest \
-  usage@latest \
-  uv@latest \
-  zoxide@latest \
-  yarn@1.22.22
+mise use -g bat@latest
+mise use -g biome@latest
+mise use -g black@latest
+mise use -g bun@latest
+mise use -g delta@latest
+mise use -g difftastic@latest
+mise use -g deno@latest
+mise use -g dprint@latest
+mise use -g fzf@latest
+mise use -g fd@latest
+mise use -g go@latest
+mise use -g hurl@latest
+mise use -g lazygit@latest
+mise use -g lua-language-server@latest
+mise use -g neovim@nightly
+mise use -g node@lts
+mise use -g rg@latest
+mise use -g ruff@latest
+mise use -g rye@latest
+mise use -g stylua@latest
+mise use -g usage@latest
+mise use -g uv@latest
+mise use -g zoxide@latest
+mise use -g yarn@1.22.22
 
-# Install Go tools
-echo "Installing Go tools..."
-go install golang.org/x/tools/gopls@latest
-go install github.com/mgechev/revive@latest
-go install mvdan.cc/sh/v3/cmd/shfmt@latest
+# Note: Most tools are now handled by mise, removing manual Go tool installations
+
+# Install system dependencies (Ubuntu/Debian)
+if command -v apt &> /dev/null; then
+    echo "Installing system dependencies..."
+    sudo apt update
+    sudo apt install -y \
+        trash-cli \
+        imagemagick \
+        ghostscript \
+        tree-sitter-cli
+fi
+
+# Install tree-sitter CLI (required for nvim-treesitter on Neovim 0.11+)
+echo "Installing tree-sitter CLI..."
+if ! command -v tree-sitter &> /dev/null; then
+  if command -v cargo &> /dev/null; then
+    cargo install tree-sitter-cli
+  elif command -v npm &> /dev/null; then
+    npm install -g tree-sitter-cli
+  else
+    echo "Warning: Neither cargo nor npm found. Please install tree-sitter-cli manually."
+  fi
+fi
+
+# Install gopls (Go language server) via Go
+echo "Installing gopls..."
+if command -v go &> /dev/null; then
+  go install golang.org/x/tools/gopls@latest
+else
+  echo "Warning: Go not found, skipping gopls installation"
+fi
+
+# Install rust-analyzer (Rust language server)
+echo "Installing rust-analyzer..."
+if command -v rustup &> /dev/null; then
+  rustup component add rust-analyzer
+elif command -v cargo &> /dev/null; then
+  cargo install rust-analyzer
+elif command -v brew &> /dev/null; then
+  brew install rust-analyzer
+else
+  echo "Warning: rustup/cargo/brew not found. Install rust-analyzer manually via: rustup component add rust-analyzer"
+fi
 
 # Install npm packages
 echo "Installing npm packages..."
-npm install -g \
+npm install -g --force \
   @antfu/ni \
+  basedpyright \
   @fsouza/prettierd \
   @mermaid-js/mermaid-cli \
   @tailwindcss/language-server \
   @vtsls/language-server \
   cspell \
+  npm-check-updates \
   oxlint \
   pnpm \
   prettier \
   rustywind \
-  typescript-language-server \
   typescript \
-  vscode-langservers-extracted npm-check-updates
+  typescript-language-server \
+  vscode-langservers-extracted
 
-  # Install tools with uv
+# Install Python tools with uv (note: pyright is already handled by npm)
 echo "Installing tools with uv..."
 uv tool install codespell
 uv tool install isort
-uv tool install pyright
 uv tool install ruff
 
 echo "All tools have been installed successfully!"

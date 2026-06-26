@@ -9,8 +9,8 @@ local git_ignored = setmetatable({}, {
     if result.code == 0 then
       for line in vim.gsplit(result.stdout, "\n", { plain = true, trimempty = true }) do
         -- Remove trailing slash
-        line = line:gsub("/$", "")
-        table.insert(ret, line)
+        local cleaned_line = line:gsub("/$", "")
+        table.insert(ret, cleaned_line)
       end
     end
 
@@ -87,7 +87,7 @@ return {
         ["<C-s>"] = {
           desc = "Save all changes",
           callback = function()
-            require("oil").save({ confirm = false })
+            require("oil").save { confirm = false }
           end,
         },
         ["q"] = "actions.close",

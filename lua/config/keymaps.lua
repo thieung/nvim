@@ -1,4 +1,24 @@
 local map = vim.keymap.set
+local git = require "utils.git"
+
+local function close_buffer()
+  local ok, bufremove = pcall(require, "mini.bufremove")
+  if ok then
+    bufremove.delete(0, false)
+    return
+  end
+
+  vim.cmd "bdelete"
+end
+
+_G.mini_git_cli = function(command, fallback)
+  if not git.is_inside_work_tree() then
+    vim.notify(fallback or "Not a git repository", vim.log.levels.WARN)
+    return
+  end
+
+  require("mini.pick").builtin.cli { command = command }
+end
 
 -- Better up/down
 map({ "n", "x" }, "j", "v:count == 0 ? 'gj' : 'j'", { desc = "Down", expr = true, silent = true })
@@ -35,6 +55,8 @@ map("n", "<S-h>", "<cmd>bprevious<cr>", { desc = "Prev Buffer" })
 map("n", "<S-l>", "<cmd>bnext<cr>", { desc = "Next Buffer" })
 map("n", "[b", "<cmd>bprevious<cr>", { desc = "Prev Buffer" })
 map("n", "]b", "<cmd>bnext<cr>", { desc = "Next Buffer" })
+map("n", "<S-q>", close_buffer, { desc = "Delete Buffer" })
+map("n", "<leader>bd", close_buffer, { desc = "Delete Buffer" })
 map("n", "<leader>bb", "<cmd>e #<cr>", { desc = "Switch to Other Buffer" })
 map("n", "<leader>`", "<cmd>e #<cr>", { desc = "Switch to Other Buffer" })
 
@@ -65,6 +87,9 @@ map("i", ";", ";<c-g>u")
 
 -- save file
 map({ "i", "x", "n", "s" }, "<C-s>", "<cmd>w<cr><esc>", { desc = "Save File" })
+
+-- save file using leader
+map("n", "<leader>fs", "<cmd>w<cr>", { desc = "Save File" })
 
 --keywordprg
 map("n", "<leader>K", "<cmd>norm! K<cr>", { desc = "Keywordprg" })
@@ -104,8 +129,8 @@ map("n", "]q", vim.cmd.cnext, { desc = "Next Quickfix" })
 -- diagnostic
 local diagnostic_goto = function(next, severity)
   severity = severity and vim.diagnostic.severity[severity] or nil
-  return function ()
-    vim.diagnostic.jump({ count = next and 1 or -1, float = true, severity = severity })
+  return function()
+    vim.diagnostic.jump { count = next and 1 or -1, float = true, severity = severity }
   end
 end
 map("n", "<leader>cd", vim.diagnostic.open_float, { desc = "Line Diagnostics" })
@@ -264,7 +289,7 @@ map("n", "<leader>ts", "<cmd>set spell!<CR>", {
 
 map(
   "n",
-  "<leader>uS",
+  "<leader>us",
   "<cmd>lua require('utils.cspell').add_word_to_c_spell_dictionary()<CR>",
   { noremap = true, silent = true, desc = "Add unknown to cspell dictionary" }
 )

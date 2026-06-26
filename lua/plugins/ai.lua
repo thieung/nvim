@@ -1,4 +1,28 @@
--- Setup AI with CopilotChat
+-- Setup AI with sidekick.nvim
+
+-- Constants for special tokens
+local SIDEKICK_TOKENS = {
+  THIS = "{this}",
+  FILE = "{file}",
+  SELECTION = "{selection}",
+}
+
+-- Reusable prompts
+local COMMIT_PROMPT =
+  "Run git diff --staged then do atomic commit message for the change with commitizen convention. Write clear, informative commit messages that explain the 'what' and 'why' behind changes, not just the 'how'."
+
+--- Safe require wrapper with error notification
+---@param module string Module name to require
+---@return table|nil The required module or nil if failed
+local function safe_require(module)
+  local ok, mod = pcall(require, module)
+  if not ok then
+    vim.notify("Failed to load " .. module .. ": " .. tostring(mod), vim.log.levels.ERROR)
+    return nil
+  end
+  return mod
+end
+
 return {
   {
     "folke/which-key.nvim",
@@ -6,99 +30,203 @@ return {
     opts = {
       spec = {
         { "<leader>a", group = "ai" },
-        { "<leader>gm", group = "Copilot Chat" },
       },
     },
   },
   {
-    "MeanderingProgrammer/render-markdown.nvim",
-    optional = true,
-    opts = {
-      file_types = { "markdown", "copilot-chat" },
-    },
-    ft = { "markdown", "copilot-chat" },
+    "echasnovski/mini.pick",
+    opts = {},
+    lazy = false,
+    config = function(_, opts)
+      local MiniPick = require "mini.pick"
+      MiniPick.setup(opts)
+      vim.ui.select = MiniPick.ui_select
+    end,
   },
   {
-    "CopilotC-Nvim/CopilotChat.nvim",
-    branch = "main",
-    dependencies = {
-      { "github/copilot.vim" },
-      { "nvim-lua/plenary.nvim", branch = "master" },
-    },
-    build = "make tiktoken", -- Only on MacOS or Linux
+    "folke/sidekick.nvim",
     opts = {
-      headers = {
-        user = "  User ",
-        assistant = "  Copilot ",
-        tool = "󰊳  Tool ",
+      nes = {
+        enabled = false,
       },
-      mappings = {
-        -- Use tab for completion
-        complete = {
-          detail = "Use @<Tab> or /<Tab> for options.",
-          insert = "<Tab>",
+      cli = {
+        mux = {
+          -- Terminal multiplexer backend for Sidekick CLI integration
+          -- Options: "tmux" or "zellij"
+          -- Determines which multiplexer is used to spawn and manage CLI sessions
+          backend = "tmux",
+          enabled = true,
         },
-        -- Close the chat
-        close = {
-          normal = "q",
-          insert = "<C-c>",
+        tools = {
+          -- GLM model with CCS
+          glm = { cmd = { "ccs", "glm" } },
+          -- Based on https://github.com/folke/sidekick.nvim/issues/158#issuecomment-3491732950
+          amp = {
+            cmd = { "amp" },
+            format = function(text)
+              local Text = require "sidekick.text"
+              -- Quote file paths containing special characters
+              Text.transform(text, function(str)
+                return str:find "[^%w/_%.%-]" and ('"' .. str .. '"') or str
+              end, "SidekickLocFile")
+              local ret = Text.to_string(text)
+              -- Transform Sidekick location format to amp's format
+              -- Multiline range with columns: @file :L5:C20-L6:C8 => @file#L5-6
+              ret = ret:gsub("@([^ ]+)%s*:L(%d+):C%d+%-L(%d+):C%d+", "@%1#L%2-%3")
+              -- Single line range with columns: @file :L5:C9-C29 => @file#L5
+              ret = ret:gsub("@([^ ]+)%s*:L(%d+):C%d+%-C%d+", "@%1#L%2")
+              -- Multiline range without columns: @file :L5-L13 => @file#L5-13
+              ret = ret:gsub("@([^ ]+)%s*:L(%d+)%-L(%d+)", "@%1#L%2-%3")
+              -- Single line with column: @file :L5:C9 => @file#L5
+              ret = ret:gsub("@([^ ]+)%s*:L(%d+):C%d+", "@%1#L%2")
+              -- Single line without column: @file :L5 => @file#L5
+              ret = ret:gsub("@([^ ]+)%s*:L(%d+)", "@%1#L%2")
+              return ret
+            end,
+          },
         },
-        -- Reset the chat buffer
-        reset = {
-          normal = "<C-x>",
-          insert = "<C-x>",
-        },
-        -- Submit the prompt to Copilot
-        submit_prompt = {
-          normal = "<CR>",
-          insert = "<C-CR>",
-        },
-        -- Accept the diff
-        accept_diff = {
-          normal = "<C-y>",
-          insert = "<C-y>",
-        },
-        -- Show help
-        show_help = {
-          normal = "g?",
+        prompts = {
+          -- Simple string prompts
+          explain = "Explain this code",
+          optimize = "How can this code be optimized?",
+          tests = "Can you write tests for this code?",
+          -- Prompts with diagnostics context
+          diagnostics = {
+            msg = "What do the diagnostics in this file mean?",
+            diagnostics = true,
+          },
+          fix = {
+            msg = "Can you fix the issues in this code?",
+            diagnostics = true,
+          },
+          review = {
+            msg = "Can you review this code for any issues or improvements?",
+            diagnostics = true,
+          },
+          -- Custom prompts
+          commit = {
+            msg = COMMIT_PROMPT,
+          },
+          refactor = "Refactor this code to improve readability and maintainability while preserving functionality.",
+          document = "Add documentation comments to this code following best practices.",
+          security = {
+            msg = "Review this code for potential security vulnerabilities.",
+            diagnostics = true,
+          },
+          -- Factory AI use cases
+          understand = "Explain the purpose and structure of this code. What does it do and how does it fit into the broader system?",
+          coverage = "Analyze this code and suggest improvements to test coverage. What edge cases or scenarios are missing?",
+          debug = "Help me debug this code. Analyze the error, suggest root causes, and propose a minimal fix.",
+          feature = "Help me implement this feature. Create a plan first, then implement step by step with clear explanations.",
+          dependency = "Review this code for dependency issues, security vulnerabilities, and compatibility problems.",
+          tdd = "Help with test-driven development. First write tests that define the expected behavior, then implement the code to pass those tests.",
         },
       },
     },
+    -- stylua: ignore
     keys = {
-      -- Show prompts actions with telescope
       {
-        "<leader>ap",
+        "<leader>aa",
         function()
-          require("CopilotChat").select_prompt {
-            context = {
-              "buffers",
-            },
-          }
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.toggle() end
         end,
-        desc = "CopilotChat - Prompt actions",
+        desc = "Sidekick Toggle CLI",
+      },
+      {
+        "<leader>as",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.select() end
+        end,
+        desc = "Select CLI",
+      },
+      {
+        "<leader>ad",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.close() end
+        end,
+        desc = "Detach a CLI session",
+      },
+      {
+        "<leader>at",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.send({ msg = SIDEKICK_TOKENS.THIS }) end
+        end,
+        mode = { "x", "n" },
+        desc = "Send This",
+      },
+      {
+        "<leader>af",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.send({ msg = SIDEKICK_TOKENS.FILE }) end
+        end,
+        desc = "Send File",
+      },
+      {
+        "<leader>av",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.send({ msg = SIDEKICK_TOKENS.SELECTION }) end
+        end,
+        mode = { "x" },
+        desc = "Send Visual Selection",
       },
       {
         "<leader>ap",
         function()
-          require("CopilotChat").select_prompt()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.prompt() end
         end,
-        mode = "x",
-        desc = "CopilotChat - Prompt actions",
+        mode = { "n", "x" },
+        desc = "Sidekick Select Prompt",
       },
-      -- Generate commit message based on the git diff
+      {
+        "<tab>",
+        function()
+          local sidekick = safe_require("sidekick")
+          if not sidekick then
+            return vim.api.nvim_replace_termcodes("<Tab>", true, true, true)
+          end
+          -- If there is a next edit, jump to it, otherwise apply it if any
+          local result = sidekick.nes_jump_or_apply()
+          if result == false or result == nil then
+            return vim.api.nvim_replace_termcodes("<Tab>", true, true, true)
+          end
+        end,
+        expr = true,
+        desc = "Goto/Apply Next Edit Suggestion",
+      },
+      {
+        "<c-.>",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.focus() end
+        end,
+        mode = { "n", "x", "i", "t" },
+        desc = "Sidekick Switch Focus",
+      },
+      {
+        "<leader>ac",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then cli.toggle({ name = "OpenCode", focus = true }) end
+        end,
+        desc = "Sidekick Toggle OpenCode",
+      },
       {
         "<leader>am",
-        "<cmd>CopilotChatCommit<cr>",
-        desc = "CopilotChat - Generate commit message for all changes",
+        function()
+          local cli = safe_require("sidekick.cli")
+          if cli then
+            cli.send({ focus = true, msg = COMMIT_PROMPT, submit = true })
+          end
+        end,
+        desc = "Sidekick - Generate commit message for staged changes",
       },
-      -- Fix the issue with diagnostic
-      { "<leader>af", "<cmd>CopilotChatFix<cr>", desc = "CopilotChat - Fix Diagnostic" },
-      -- Clear buffer and chat history
-      { "<leader>al", "<cmd>CopilotChatReset<cr>", desc = "CopilotChat - Clear buffer and chat history" },
-      -- Toggle Copilot Chat Vsplit
-      { "<leader>av", "<cmd>CopilotChatToggle<cr>", desc = "CopilotChat - Toggle" },
-      -- Copilot Chat Models
-      { "<leader>a?", "<cmd>CopilotChatModels<cr>", desc = "CopilotChat - Select Models" },
     },
   },
 }

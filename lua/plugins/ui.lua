@@ -10,6 +10,95 @@ local function deduplicate(list)
   return result
 end
 
+local function get_listed_buffers()
+  local buffers = vim.fn.getbufinfo { buflisted = 1 }
+  table.sort(buffers, function(a, b)
+    return a.bufnr < b.bufnr
+  end)
+  return buffers
+end
+
+local function close_buffers(predicate)
+  for _, buf in ipairs(get_listed_buffers()) do
+    if predicate(buf.bufnr) then
+      pcall(vim.api.nvim_buf_delete, buf.bufnr, {})
+    end
+  end
+end
+
+local function close_buffers_left()
+  local current = vim.api.nvim_get_current_buf()
+  close_buffers(function(bufnr)
+    return bufnr < current
+  end)
+end
+
+local function close_buffers_right()
+  local current = vim.api.nvim_get_current_buf()
+  close_buffers(function(bufnr)
+    return bufnr > current
+  end)
+end
+
+local function close_other_buffers()
+  local current = vim.api.nvim_get_current_buf()
+  close_buffers(function(bufnr)
+    return bufnr ~= current
+  end)
+end
+
+local function mini_diff_goto(direction)
+  require("mini.diff").goto_hunk(direction)
+end
+
+local function mini_diff_apply_current()
+  vim.cmd "normal ghgh"
+end
+
+local function mini_diff_reset_current()
+  vim.cmd "normal gHgh"
+end
+
+local function git_blame_line()
+  local buf = vim.api.nvim_get_current_buf()
+  local path = vim.api.nvim_buf_get_name(buf)
+  local lnum = vim.fn.line "."
+  if not require("utils.git").is_inside_work_tree() then
+    vim.notify("Not a git repository", vim.log.levels.WARN)
+    return
+  end
+  vim.system({ "git", "blame", "-L", lnum .. ",+1", "--line-porcelain", path }, { text = true }, function(obj)
+    if obj.code ~= 0 then
+      vim.notify("git blame failed: " .. (obj.stderr or ""), vim.log.levels.ERROR)
+      return
+    end
+    local info = {}
+    for line in vim.gsplit(obj.stdout, "\n", { plain = true, trimempty = true }) do
+      local key, val = line:match "^(%S+) (.+)$"
+      if key == "author" then
+        info.author = val
+      elseif key == "author-mail" then
+        info.mail = val:match "<(.+)>" or val
+      elseif key == "author-time" then
+        info.time = os.date("%Y-%m-%d %H:%M", tonumber(val))
+      elseif key == "summary" then
+        info.summary = val
+      elseif key == "filename" then
+        info.filename = val
+      end
+    end
+    local commit = obj.stdout:match "^(%x+)"
+    if not commit or commit == "0000000000000000" then
+      vim.notify("Not committed yet", vim.log.levels.INFO)
+      return
+    end
+    vim.notify(
+      string.format(" %s   %s   %s   %s", commit:sub(1, 8), info.author or "?", info.time or "?", info.summary or "?"),
+      vim.log.levels.INFO
+    )
+  end)
+end
+
 return {
   "nvim-lua/plenary.nvim",
   {
@@ -77,26 +166,114 @@ return {
     },
   },
   {
-    "akinsho/bufferline.nvim",
+    "echasnovski/mini.tabline",
     event = "VeryLazy",
     keys = {
-      { "<leader>bp", "<Cmd>BufferLineTogglePin<CR>", desc = "Toggle Pin" },
-      { "<leader>bP", "<Cmd>BufferLineGroupClose ungrouped<CR>", desc = "Delete Non-Pinned Buffers" },
-      { "<leader>bo", "<Cmd>BufferLineCloseOthers<CR>", desc = "Delete Other Buffers" },
-      { "<leader>br", "<Cmd>BufferLineCloseRight<CR>", desc = "Delete Buffers to the Right" },
-      { "<leader>bl", "<Cmd>BufferLineCloseLeft<CR>", desc = "Delete Buffers to the Left" },
-      { "<S-h>", "<cmd>BufferLineCyclePrev<cr>", desc = "Prev Buffer" },
-      { "<S-l>", "<cmd>BufferLineCycleNext<cr>", desc = "Next Buffer" },
-      { "[b", "<cmd>BufferLineCyclePrev<cr>", desc = "Prev Buffer" },
-      { "]b", "<cmd>BufferLineCycleNext<cr>", desc = "Next Buffer" },
-      { "[B", "<cmd>BufferLineMovePrev<cr>", desc = "Move buffer prev" },
-      { "]B", "<cmd>BufferLineMoveNext<cr>", desc = "Move buffer next" },
+      { "<leader>bo", close_other_buffers, desc = "Delete Other Buffers" },
+      { "<leader>br", close_buffers_right, desc = "Delete Buffers to the Right" },
+      { "<leader>bl", close_buffers_left, desc = "Delete Buffers to the Left" },
+      { "<S-h>", "<cmd>bprevious<cr>", desc = "Prev Buffer" },
+      { "<S-l>", "<cmd>bnext<cr>", desc = "Next Buffer" },
+      { "[b", "<cmd>bprevious<cr>", desc = "Prev Buffer" },
+      { "]b", "<cmd>bnext<cr>", desc = "Next Buffer" },
     },
+    opts = {},
+  },
+  {
+    "echasnovski/mini.bufremove",
+    opts = {},
+  },
+  {
+    "echasnovski/mini.files",
     opts = {
-      options = {
-        always_show_bufferline = false,
+      mappings = {
+        close = "q",
+        go_in = "<CR>",
+        go_in_plus = "l",
+        go_out = "-",
+        go_out_plus = "h",
+        mark_goto = "'",
+        mark_set = "m",
+        reset = "<BS>",
+        reveal_cwd = "@",
+        show_help = "g?",
+        synchronize = "<C-s>",
+        trim_left = "<",
+        trim_right = ">",
       },
     },
+    config = function(_, opts)
+      require("mini.files").setup(opts)
+
+      local show_dotfiles = true
+      local filter_show = function(_)
+        return true
+      end
+      local filter_hide = function(fs_entry)
+        return not vim.startswith(fs_entry.name, ".")
+      end
+
+      local function toggle_dotfiles()
+        show_dotfiles = not show_dotfiles
+        local new_filter = show_dotfiles and filter_show or filter_hide
+        require("mini.files").refresh { content = { filter = new_filter } }
+      end
+
+      local function copy_path()
+        local entry = require("mini.files").get_fs_entry()
+        if not entry or not entry.path then
+          vim.notify("No entry under cursor", vim.log.levels.WARN)
+          return
+        end
+
+        vim.fn.setreg(vim.v.register, entry.path)
+        vim.notify("Copied path: " .. entry.path)
+      end
+
+      local function align_minifiles_to_bottom_left(win_id)
+        if not vim.api.nvim_win_is_valid(win_id) then
+          return
+        end
+
+        local config = vim.api.nvim_win_get_config(win_id)
+        if config.relative ~= "editor" then
+          return
+        end
+
+        local has_tabline = vim.o.showtabline == 2 or (vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1)
+        local has_statusline = vim.o.laststatus > 0
+        local max_height = vim.o.lines - vim.o.cmdheight - (has_tabline and 1 or 0) - (has_statusline and 1 or 0) - 2
+        local height = config.height or max_height
+        config.row = (has_tabline and 1 or 0) + math.max(max_height - height, 0)
+        config.col = 0
+        config.anchor = "NW"
+
+        vim.api.nvim_win_set_config(win_id, config)
+      end
+
+      vim.api.nvim_create_autocmd("User", {
+        pattern = { "MiniFilesWindowOpen", "MiniFilesWindowUpdate" },
+        callback = function(args)
+          local win_id = args.data and args.data.win_id
+          if win_id then
+            align_minifiles_to_bottom_left(win_id)
+          end
+        end,
+      })
+
+      vim.api.nvim_create_autocmd("User", {
+        pattern = "MiniFilesBufferCreate",
+        callback = function(args)
+          local buf_id = args.data and args.data.buf_id
+          if not buf_id then
+            return
+          end
+
+          vim.keymap.set("n", ".", toggle_dotfiles, { buffer = buf_id, desc = "Toggle Hidden Files" })
+          vim.keymap.set("n", "<C-c>", copy_path, { buffer = buf_id, desc = "Copy Path" })
+        end,
+      })
+    end,
   },
   {
     "folke/todo-comments.nvim",
@@ -143,15 +320,39 @@ return {
   {
     "folke/noice.nvim",
     event = "VeryLazy",
-    opts = {},
     dependencies = {
       "MunifTanjim/nui.nvim",
+    },
+    opts = {
+      presets = {},
+    },
+    keys = {
+      {
+        "<leader>ud",
+        "<cmd>NoiceDismiss<CR>",
+        desc = "Dismiss Noice Message",
+      },
+      {
+        "<leader>ul",
+        function()
+          require("noice").cmd "last"
+        end,
+        desc = "Noice Last Message",
+      },
+      {
+        "<leader>uh",
+        function()
+          require("noice").cmd "history"
+        end,
+        desc = "Noice History",
+      },
     },
   },
   {
     "nvim-treesitter/nvim-treesitter",
+    lazy = false,
     build = ":TSUpdate",
-    cmd = { "TSUpdateSync", "TSUpdate", "TSInstall" },
+    branch = "main",
     keys = {
       { "<c-space>", desc = "Increment Selection" },
       { "<bs>", desc = "Decrement Selection", mode = "x" },
@@ -161,7 +362,15 @@ return {
       if type(opts.ensure_installed) == "table" then
         opts.ensure_installed = deduplicate(opts.ensure_installed)
       end
-      require("nvim-treesitter.configs").setup(opts)
+      require("nvim-treesitter.config").setup(opts)
+      local filetypes = opts.ensure_installed
+      require("nvim-treesitter").install(filetypes)
+      vim.api.nvim_create_autocmd("FileType", {
+        pattern = filetypes,
+        callback = function()
+          vim.treesitter.start()
+        end,
+      })
     end,
     opts = {
       highlight = { enable = true },
@@ -169,12 +378,15 @@ return {
       ensure_installed = {
         "bash",
         "c",
+        "css",
         "diff",
+        "go",
+        "gomod",
         "html",
         "javascript",
         "jsdoc",
         "json",
-        "jsonc",
+        "latex",
         "lua",
         "luadoc",
         "luap",
@@ -184,11 +396,16 @@ return {
         "python",
         "query",
         "regex",
+        "rust",
+        "scss",
+        "svelte",
         "toml",
         "tsx",
         "typescript",
+        "typst",
         "vim",
         "vimdoc",
+        "vue",
         "xml",
         "yaml",
       },
@@ -210,12 +427,7 @@ return {
     opts = {
       defaults = {},
       ---@type false | "classic" | "modern" | "helix"
-      preset = vim.g.which_key_preset or "helix", -- default is "classic"
-      -- Custom helix layout
-      win = vim.g.which_key_window or {
-        width = { min = 30, max = 60 },
-        height = { min = 4, max = 0.85 },
-      },
+      preset = vim.g.which_key_preset or "modern", -- default is "classic"
       spec = {
         {
           mode = { "n", "v" },
@@ -257,73 +469,59 @@ return {
     end,
   },
   {
-    "lewis6991/gitsigns.nvim",
+    "echasnovski/mini.diff",
     event = "VeryLazy",
-    opts = {
-      signs = {
-        add = { text = "▎" },
-        change = { text = "▎" },
-        delete = { text = "" },
-        topdelete = { text = "" },
-        changedelete = { text = "▎" },
-        untracked = { text = "▎" },
+    keys = {
+      {
+        "]h",
+        function()
+          mini_diff_goto "next"
+        end,
+        desc = "Next Hunk",
       },
-      on_attach = function(buffer)
-        local gs = package.loaded.gitsigns
-
-        local function map(mode, l, r, desc)
-          vim.keymap.set(mode, l, r, { buffer = buffer, desc = desc })
-        end
-
-        map("n", "]h", function()
-          if vim.wo.diff then
-            vim.cmd.normal { "]c", bang = true }
-          else
-            gs.nav_hunk "next"
-          end
-        end, "Next Hunk")
-        map("n", "[h", function()
-          if vim.wo.diff then
-            vim.cmd.normal { "[c", bang = true }
-          else
-            gs.nav_hunk "prev"
-          end
-        end, "Prev Hunk")
-        map("n", "]H", function()
-          gs.nav_hunk "last"
-        end, "Last Hunk")
-        map("n", "[H", function()
-          gs.nav_hunk "first"
-        end, "First Hunk")
-        map({ "n", "v" }, "<leader>ghs", ":Gitsigns stage_hunk<CR>", "Stage Hunk")
-        map({ "n", "v" }, "<leader>ghr", ":Gitsigns reset_hunk<CR>", "Reset Hunk")
-        map("n", "<leader>ghS", gs.stage_buffer, "Stage Buffer")
-        map("n", "<leader>ghu", gs.undo_stage_hunk, "Undo Stage Hunk")
-        map("n", "<leader>ghR", gs.reset_buffer, "Reset Buffer")
-        map("n", "<leader>ghp", gs.preview_hunk_inline, "Preview Hunk Inline")
-        map("n", "<leader>ghb", function()
-          gs.blame_line { full = true }
-        end, "Blame Line")
-        map("n", "<leader>ghB", function()
-          gs.blame()
-        end, "Blame Buffer")
-        map("n", "<leader>ghd", gs.diffthis, "Diff This")
-        map("n", "<leader>ghD", function()
-          gs.diffthis "~"
-        end, "Diff This ~")
-        map({ "o", "x" }, "ih", ":<C-U>Gitsigns select_hunk<CR>", "GitSigns Select Hunk")
-
-        -- Toggle blame line
-        map("n", "<leader>tb", function()
-          gs.toggle_current_line_blame()
-        end, "Toggle Blame Line")
-      end,
+      {
+        "[h",
+        function()
+          mini_diff_goto "prev"
+        end,
+        desc = "Prev Hunk",
+      },
+      {
+        "]H",
+        function()
+          mini_diff_goto "last"
+        end,
+        desc = "Last Hunk",
+      },
+      {
+        "[H",
+        function()
+          mini_diff_goto "first"
+        end,
+        desc = "First Hunk",
+      },
+      { "<leader>ghs", mini_diff_apply_current, desc = "Stage Hunk" },
+      { "<leader>ghr", mini_diff_reset_current, desc = "Reset Hunk" },
+      { "<leader>gb", git_blame_line, desc = "Git Blame Line" },
+    },
+    opts = {
+      view = {
+        style = "sign",
+        signs = { add = "▎", change = "▎", delete = "" },
+      },
     },
   },
   -- Search and replace
   {
     "MagicDuck/grug-far.nvim",
-    opts = { headerMaxWidth = 80 },
+    opts = {
+      headerMaxWidth = 80,
+      keymaps = {
+        replace = { n = "<C-r>" },
+        syncLine = { n = "<C-l>" },
+        syncLocations = { n = "<C-s>" },
+      },
+    },
     cmd = "GrugFar",
     keys = {
       {
@@ -341,89 +539,20 @@ return {
         mode = { "n", "v" },
         desc = "Search and Replace",
       },
-    },
-  },
-  -- Theme
-  {
-    "rebelot/kanagawa.nvim",
-    lazy = true,
-    opts = {
-      dimInactive = true, -- dim inactive window `:h hl-NormalNC`
-      -- Remove gutter background
-      colors = {
-        theme = {
-          all = {
-            ui = {
-              bg_gutter = "none",
+      {
+        "<leader>sR",
+        function()
+          local grug = require "grug-far"
+          grug.open {
+            transient = true,
+            prefills = {
+              paths = vim.fn.expand "%",
             },
-          },
-        },
+          }
+        end,
+        mode = { "n", "v" },
+        desc = "Search and Replace (Buffer)",
       },
-      overrides = function(colors)
-        local theme = colors.theme
-        return {
-          -- Transparent background
-          NormalFloat = { bg = "none" },
-          FloatBorder = { bg = "none" },
-          FloatTitle = { bg = "none" },
-
-          NormalDark = { fg = theme.ui.fg_dim, bg = theme.ui.bg_m3 },
-          LazyNormal = { bg = theme.ui.bg_m3, fg = theme.ui.fg_dim },
-          MasonNormal = { bg = theme.ui.bg_m3, fg = theme.ui.fg_dim },
-
-          -- Credit to https://github.com/rebelot/kanagawa.nvim/pull/268
-          -- SnacksDashboard
-          SnacksDashboardHeader = { fg = theme.vcs.removed },
-          SnacksDashboardFooter = { fg = theme.syn.comment },
-          SnacksDashboardDesc = { fg = theme.syn.identifier },
-          SnacksDashboardIcon = { fg = theme.ui.special },
-          SnacksDashboardKey = { fg = theme.syn.special1 },
-          SnacksDashboardSpecial = { fg = theme.syn.comment },
-          SnacksDashboardDir = { fg = theme.syn.identifier },
-          -- SnacksNotifier
-          SnacksNotifierBorderError = { link = "DiagnosticError" },
-          SnacksNotifierBorderWarn = { link = "DiagnosticWarn" },
-          SnacksNotifierBorderInfo = { link = "DiagnosticInfo" },
-          SnacksNotifierBorderDebug = { link = "Debug" },
-          SnacksNotifierBorderTrace = { link = "Comment" },
-          SnacksNotifierIconError = { link = "DiagnosticError" },
-          SnacksNotifierIconWarn = { link = "DiagnosticWarn" },
-          SnacksNotifierIconInfo = { link = "DiagnosticInfo" },
-          SnacksNotifierIconDebug = { link = "Debug" },
-          SnacksNotifierIconTrace = { link = "Comment" },
-          SnacksNotifierTitleError = { link = "DiagnosticError" },
-          SnacksNotifierTitleWarn = { link = "DiagnosticWarn" },
-          SnacksNotifierTitleInfo = { link = "DiagnosticInfo" },
-          SnacksNotifierTitleDebug = { link = "Debug" },
-          SnacksNotifierTitleTrace = { link = "Comment" },
-          SnacksNotifierError = { link = "DiagnosticError" },
-          SnacksNotifierWarn = { link = "DiagnosticWarn" },
-          SnacksNotifierInfo = { link = "DiagnosticInfo" },
-          SnacksNotifierDebug = { link = "Debug" },
-          SnacksNotifierTrace = { link = "Comment" },
-          -- SnacksProfiler
-          SnacksProfilerIconInfo = { bg = theme.ui.bg_search, fg = theme.syn.fun },
-          SnacksProfilerBadgeInfo = { bg = theme.ui.bg_visual, fg = theme.syn.fun },
-          SnacksScratchKey = { link = "SnacksProfilerIconInfo" },
-          SnacksScratchDesc = { link = "SnacksProfilerBadgeInfo" },
-          SnacksProfilerIconTrace = { bg = theme.syn.fun, fg = theme.ui.float.fg_border },
-          SnacksProfilerBadgeTrace = { bg = theme.syn.fun, fg = theme.ui.float.fg_border },
-          SnacksIndent = { fg = theme.ui.bg_p2, nocombine = true },
-          SnacksIndentScope = { fg = theme.ui.pmenu.bg, nocombine = true },
-          SnacksZenIcon = { fg = theme.syn.statement },
-          SnacksInputIcon = { fg = theme.ui.pmenu.bg },
-          SnacksInputBorder = { fg = theme.syn.identifier },
-          SnacksInputTitle = { fg = theme.syn.identifier },
-          -- SnacksPicker
-          SnacksPickerInputBorder = { fg = theme.syn.constant },
-          SnacksPickerInputTitle = { fg = theme.syn.constant },
-          SnacksPickerBoxTitle = { fg = theme.syn.constant },
-          SnacksPickerSelected = { fg = theme.syn.number },
-          SnacksPickerToggle = { link = "SnacksProfilerBadgeInfo" },
-          SnacksPickerPickWinCurrent = { fg = theme.ui.fg, bg = theme.syn.number, bold = true },
-          SnacksPickerPickWin = { fg = theme.ui.fg, bg = theme.ui.bg_search, bold = true },
-        }
-      end,
     },
   },
 }
