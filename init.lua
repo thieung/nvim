@@ -1,56 +1,58 @@
+if vim.fn.has "nvim-0.13" ~= 1 then
+  local version = vim.version()
+  vim.api.nvim_err_writeln(
+    ("This configuration requires Neovim 0.13 or newer; found %d.%d.%d."):format(
+      version.major,
+      version.minor,
+      version.patch
+    )
+  )
+  return
+end
+
 require "config.options"
 
--- Load project setting if available, e.g: .nvim-config.lua
--- This file is not tracked by git
--- It can be used to set project specific settings
-local project_setting = vim.fn.getcwd() .. "/.nvim-config.lua"
--- Check if the file exists and load it
-if vim.uv.fs_stat(project_setting) then
-  -- Read the file and run it with pcall to catch any errors
-  local ok, err = pcall(dofile, project_setting)
-  if not ok then
-    vim.notify("Error loading project setting: " .. err, vim.log.levels.ERROR)
-  end
-end
+-- Project settings must load before lazy.nvim builds its plugin specs.
+require("utils.project").load()
 
 require "config.autocmds"
 require "config.lazy"
 require "config.keymaps"
 require "config.project"
 
--- Only load the theme if not in VSCode
 if vim.g.vscode then
-  -- Trigger vscode keymap
-  local pattern = "NvimIdeKeymaps"
-  vim.api.nvim_exec_autocmds("User", { pattern = pattern, modeline = false })
+  vim.api.nvim_exec_autocmds("User", { pattern = "NvimIdeKeymaps", modeline = false })
 else
-  -- Load the theme
   local theme = require "config.theme"
   theme.setup()
   theme.apply()
 
-  -- TypeScript: vtsls by default (ts_ls is legacy — set vim.g.lsp_typescript_server = "ts_ls")
   local Lsp = require "utils.lsp"
   local ts_server = Lsp.resolve_typescript_server()
+  local python_server = Lsp.resolve_python_server()
 
-  -- Enable LSP servers per filetype (Neovim 0.11+)
-  -- JS/TS lint is chosen per buffer from project markers (biome > oxlint > eslint).
+  -- Enable servers only after a matching filetype is opened. JS lint is selected
+  -- per buffer from the nearest project markers (biome > oxlint > eslint).
   local lsp_by_ft = {
     lua = { "lua_ls" },
     json = { "json" },
     jsonc = { "json" },
     json5 = { "json" },
-    -- Astral stack: ty (types) + ruff (lint/format)
-    python = { "ty", "ruff" },
+    python = { python_server, "ruff" },
+    ruby = { "ruby_lsp" },
+    eruby = { "ruby_lsp", "tailwindcss" },
     go = { "gopls" },
     gomod = { "gopls" },
     gowork = { "gopls" },
     gotmpl = { "gopls" },
     rust = { "rust-analyzer" },
-    javascript = { ts_server },
-    javascriptreact = { ts_server },
-    typescript = { ts_server },
-    typescriptreact = { ts_server },
+    javascript = { ts_server, "tailwindcss" },
+    javascriptreact = { ts_server, "tailwindcss" },
+    typescript = { ts_server, "tailwindcss" },
+    typescriptreact = { ts_server, "tailwindcss" },
+    astro = { "tailwindcss" },
+    svelte = { "tailwindcss" },
+    vue = { "tailwindcss" },
     html = { "tailwindcss" },
     css = { "tailwindcss" },
     scss = { "tailwindcss" },
@@ -61,22 +63,24 @@ else
 
   local enabled_lsp = {}
   local on_demands = Lsp.filter_known_servers(vim.g.lsp_on_demands)
-  local js_ts_filetypes = {
+  local lint_filetypes = {
+    astro = true,
     javascript = true,
     javascriptreact = true,
-    typescript = true,
-    typescriptreact = true,
-  }
-  local json_filetypes = {
     json = true,
     jsonc = true,
     json5 = true,
+    svelte = true,
+    typescript = true,
+    typescriptreact = true,
+    vue = true,
   }
 
   local function enable_lsp(servers)
     if not servers or #servers == 0 then
       return
     end
+
     for _, server in ipairs(servers) do
       if not enabled_lsp[server] then
         enabled_lsp[server] = true
@@ -91,17 +95,15 @@ else
       local filetype = vim.bo[event.buf].filetype
       local servers = vim.list_extend({}, lsp_by_ft[filetype] or {})
 
-      if js_ts_filetypes[filetype] or json_filetypes[filetype] then
+      if lint_filetypes[filetype] then
         local linter = Lsp.detect_js_linter(event.buf)
         if linter then
           table.insert(servers, linter)
         end
       end
 
-      if (js_ts_filetypes[filetype] or json_filetypes[filetype]) and #on_demands > 0 then
-        for _, server in ipairs(on_demands) do
-          table.insert(servers, server)
-        end
+      for _, server in ipairs(on_demands) do
+        table.insert(servers, server)
       end
 
       enable_lsp(servers)

@@ -180,34 +180,46 @@ map("n", "<leader><tab>]", "<cmd>tabnext<cr>", { desc = "Next Tab" })
 map("n", "<leader><tab>d", "<cmd>tabclose<cr>", { desc = "Close Tab" })
 map("n", "<leader><tab>[", "<cmd>tabprevious<cr>", { desc = "Previous Tab" })
 
+local function autoformat_enabled(bufnr)
+  local enabled = vim.b[bufnr].autoformat
+  if enabled == nil then
+    return vim.g.autoformat ~= false
+  end
+  return enabled
+end
+
 vim.api.nvim_create_user_command("FormatDisable", function(args)
   if args.bang then
-    -- FormatDisable! will disable formatting just for this buffer
-    vim.b.disable_autoformat = true
+    vim.b.autoformat = false
   else
-    vim.g.disable_autoformat = true
+    vim.g.autoformat = false
   end
 end, {
   desc = "Disable autoformat-on-save",
   bang = true,
 })
-vim.api.nvim_create_user_command("FormatEnable", function()
-  vim.b.disable_autoformat = false
-  vim.g.disable_autoformat = false
+
+vim.api.nvim_create_user_command("FormatEnable", function(args)
+  if args.bang then
+    vim.b.autoformat = true
+  else
+    vim.g.autoformat = true
+  end
 end, {
-  desc = "Re-enable autoformat-on-save",
+  desc = "Enable autoformat-on-save",
+  bang = true,
 })
 
--- Define a global variable to enable/disable autoformat
-local auto_format = true
 map("n", "<leader>uf", function()
-  auto_format = not auto_format
-  if auto_format then
-    vim.cmd "FormatEnable"
-  else
-    vim.cmd "FormatDisable"
-  end
-end, { desc = "Toggle Autoformat" })
+  vim.b.autoformat = not autoformat_enabled(0)
+  vim.notify("Buffer autoformatting " .. (vim.b.autoformat and "enabled" or "disabled"))
+end, { desc = "Toggle Autoformat (Buffer)" })
+
+map("n", "<leader>uF", function()
+  vim.g.autoformat = vim.g.autoformat == false
+  vim.b.autoformat = nil
+  vim.notify("Global autoformatting " .. (vim.g.autoformat and "enabled" or "disabled"))
+end, { desc = "Toggle Autoformat (Global)" })
 
 -- ------------------------------------------------------------------------- }}}
 -- {{{ Folding commands.

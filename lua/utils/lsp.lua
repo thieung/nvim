@@ -235,6 +235,17 @@ function M.resolve_typescript_server()
   return "vtsls"
 end
 
+--- Resolve the Python type-checking LSP. Ruff remains enabled separately.
+---@return string
+function M.resolve_python_server()
+  local name = vim.g.lsp_python_server or "basedpyright"
+  if name == "basedpyright" or name == "ty" then
+    return name
+  end
+  vim.notify(("lsp_python_server=%q ignored; use basedpyright|ty"):format(tostring(name)), vim.log.levels.WARN)
+  return "basedpyright"
+end
+
 --- Names of configs under lsp/*.lua (cached).
 ---@return table<string, boolean>
 function M.known_server_names()
@@ -269,7 +280,7 @@ function M.filter_known_servers(names)
   return out
 end
 
---- Shared Python project roots (ty/ruff prepend their own config files).
+--- Shared Python project roots (type checkers and Ruff prepend their own config files).
 M.python_project_markers = {
   "pyproject.toml",
   "uv.lock",

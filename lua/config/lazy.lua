@@ -16,14 +16,11 @@ end
 vim.opt.rtp:prepend(lazypath)
 
 local specs = { { import = "plugins" }, { import = "langs" } }
--- Load extra plugins base on vim.g.enable_extra_plugins and merge to specs
-local extra_plugins = vim.g.enable_extra_plugins -- e.g: { "no-neck-pain", "codecompanion" }
-if extra_plugins then
-  for _, plugin in ipairs(vim.g.enable_extra_plugins) do
-    table.insert(specs, {
-      import = "plugins.extra." .. plugin,
-    })
-  end
+local extra_plugins = require("utils.project").filter_available_plugins(vim.g.enable_extra_plugins)
+for _, plugin in ipairs(extra_plugins) do
+  table.insert(specs, {
+    import = "plugins.extra." .. plugin,
+  })
 end
 
 -- Setup lazy.nvim

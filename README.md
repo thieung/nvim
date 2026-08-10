@@ -18,9 +18,11 @@
 
 ## Requirements
 
-- **Neovim 0.13+** (runtime target; built-in LSP configs use the 0.11+ `lsp/` format)
-- External tools from [`./scripts/install-tools.sh`](./scripts/install-tools.sh) (includes `tree-sitter` CLI for parser compile)
-- `~/.local/bin` on `PATH` is prepended at startup so tools from `uv` / mise (e.g. `ty`, `ruff`) resolve correctly
+- **Neovim 0.13 nightly or newer**
+- External CLI and LSP tools managed by the parent dotfiles repository
+- `~/.local/bin` on `PATH` for tools installed through uv or mise
+
+The nested `install.sh` and `scripts/install-tools.sh` entrypoints are intentionally disabled so global tool ownership stays with the parent repository.
 
 ## Motivation
 
@@ -28,7 +30,7 @@ This configuration is a migration from [my-nvim-ide](https://github.com/jellydn/
 
 1. **Leverage Neovim Built-in Features (0.11 API, 0.13 runtime)**:
    - Remove dependency on [`lspconfig`](https://github.com/neovim/nvim-lspconfig/pull/3659) by utilizing Neovim's built-in LSP support
-   - No need for the `mason.nvim` plugin; instead, use a shell [script](./scripts/install-tools.sh) to install necessary tools
+   - No need for `mason.nvim`; the parent dotfiles repository manages required tools
    - Experience faster startup times and reduced complexity
    - Target Neovim **0.13+** behavior (e.g. disable built-in `nvim.dir` so oil / VS Code explorer own `-`)
 
@@ -48,74 +50,27 @@ The result is a faster, more maintainable configuration that still provides all 
 
 ### 🏠 [Homepage](itman.fyi)
 
-## Quick Start
+## Dotfiles Integration
 
-### One-liner Installation (Recommended)
-
-```bash
-# Install with default app name (tiny-nvim)
-curl -s https://raw.githubusercontent.com/jellydn/tiny-nvim/main/install.sh | bash
-
-# Or install with custom app name
-curl -s https://raw.githubusercontent.com/jellydn/tiny-nvim/main/install.sh | bash -s -- --appname my_nvim
-```
-
-This will:
-
-1. Backup your existing Neovim configuration (if any)
-2. Clone the repository
-3. Install all required tools
-4. Install all plugins in headless mode
-5. Set up your complete Neovim environment
-
-After installation, you can start Neovim with:
+This checkout is the Neovim package inside the parent GNU Stow-based dotfiles repository. From the parent repository, preview and apply the configuration with:
 
 ```bash
-# If using default app name
-NVIM_APPNAME=tiny-nvim nvim
-
-# If using custom app name
-NVIM_APPNAME=my_nvim nvim
+./install.sh install --simulate
+./install.sh install
+./install.sh tools
 ```
 
-### Cleanup
-
-To completely remove this configuration, run:
-
-```bash
-# Replace APPNAME with your chosen name (tiny-nvim or custom name)
-rm -rf ~/.config/APPNAME
-rm -rf ~/.local/share/APPNAME
-rm -rf ~/.cache/APPNAME
-rm -rf ~/.local/state/APPNAME
-```
-
-### Manual Installation
-
-If you prefer to install manually:
-
-1. Clone this repository:
-
-```bash
-git clone https://github.com/jellydn/tiny-nvim.git ~/.config/tiny-nvim
-```
-
-2. Run the installation script to set up all required tools:
-
-```bash
-cd ~/.config/tiny-nvim
-./scripts/install-tools.sh
-```
-
-3. Launch Neovim with this configuration:
-
-```bash
-NVIM_APPNAME=tiny-nvim nvim
-```
+Plugin installation remains managed by lazy.nvim inside Neovim. The repository lockfile targets Neovim 0.13 and should not be regenerated with an older Neovim release.
 
 ## Health Checks & Debugging
 
-After installation, run the following commands to ensure everything is set up correctly:
+Run static repository checks without loading plugins:
+
+```bash
+.auto/checks.sh
+```
+
+With Neovim 0.13, run the following runtime checks:
 
 1. Check overall Neovim health:
 
@@ -162,7 +117,7 @@ This configuration has migrated from `snacks.nvim` to `mini.nvim` as its core UI
 | ------------ | ------------------- | ------------------------ |
 | Fuzzy Picker | Snacks.picker       | fff.nvim (primary) + mini.pick |
 | Dashboard    | Snacks.dashboard    | mini.starter             |
-| File Explorer| Snacks.explorer     | oil.nvim                 |
+| File Explorer| Snacks.explorer     | oil.nvim + mini.files    |
 | Git Diff     | Snacks.git          | mini.diff                |
 | Icons        | nvim-web-devicons   | mini.icons               |
 
@@ -192,7 +147,7 @@ This configuration leverages the mini.nvim plugin suite as its core UI framework
 
 - **LSP & Completion**
   - Built-in LSP support (Neovim 0.11+ `lsp/` format; runtime **0.13+**)
-  - Defaults: TypeScript/`vtsls`, Python/`ty`+`ruff`, JS lint via nearest biome → oxlint → eslint
+  - Defaults: TypeScript/`vtsls`, Python/`basedpyright`+`ruff`, JS lint via nearest biome → oxlint → eslint
   - [blink.cmp](https://github.com/saghen/blink.cmp) (v1.\*): Enhanced completion menu
   - [conform.nvim](https://github.com/stevearc/conform.nvim): Code formatting
   - [nvim-lint](https://github.com/mfussenegger/nvim-lint): Linting support
@@ -276,6 +231,8 @@ Theme switching:
 | Keymap | Mode | Description |
 | --- | --- | --- |
 | `<leader>e` | n | File Explorer (oil — floating window) |
+| `<leader>fm` | n | mini.files at the current buffer |
+| `<leader>fM` | n | mini.files at the working directory |
 
 #### Find (`<leader>f`)
 
@@ -414,7 +371,8 @@ The configuration includes specialized support for various programming languages
 - **TypeScript / JavaScript**: `vtsls` by default; one of biome / oxlint / eslint from nearest project markers
 - **Lua**: `lua_ls` with syntax highlighting and completion
 - **Go**: `gopls` LSP integration
-- **Python**: Astral `ty` (types) + `ruff` (lint/format)
+- **Python**: `basedpyright` (types) + `ruff` (lint/format), with `ty` available as an override
+- **Ruby**: `ruby-lsp` with dependency inspection and Treesitter support
 - **Markdown**: Markdown editing with preview support
 
 Each language configuration is modular and can be customized according to your needs.
@@ -564,7 +522,9 @@ This configuration uses [kanagawa.nvim](https://github.com/rebelot/kanagawa.nvim
 | `<leader>tm` | Toggle Markdown preview (Render)    |
 | `-`          | Open parent directory (oil; native `nvim.dir` disabled) |
 | `<leader>e`  | File Explorer (oil — floating window) |
-| `<C-s>`      | Save all changes (oil)              |
+| `<leader>fm` | mini.files at the current buffer      |
+| `<leader>fM` | mini.files at the working directory   |
+| `<C-s>`      | Save all changes (oil)                |
 | `q`          | Close oil buffer                    |
 | `<C-y>`      | Copy entry path (oil)               |
 
@@ -753,15 +713,16 @@ I recommend using the following repo to get a "Nerd Font" (Font that supports ic
 <details>
 <summary>Click to expand project configuration details</summary>
 
-This configuration supports project-specific settings through `.nvim-config.lua` files. When Neovim starts, it will automatically look for a `.nvim-config.lua` file in the current working directory and load it if available.
+This configuration supports project-specific settings through `.nvim-config.lua` files. Neovim reads them with `vim.secure.read`, so a file runs only after it has been reviewed and trusted.
 
 ### Quick Setup with ProjectSettings
 
 You can quickly create a `.nvim-config.lua` file using the `:ProjectSettings` command. This interactive command will:
 
 1. Show available plugins and LSP servers
-2. Let you select which ones to enable
-3. Create a `.nvim-config.lua` file with your selections
+2. Validate selections against discovered configuration files
+3. Create and open `.nvim-config.lua` for review
+4. Ask you to run `:trust` before the file can execute
 
 Example usage:
 
@@ -784,7 +745,8 @@ Available options:
    - `biome` / `oxlint` / `eslint`: JS lint — nearest directory with markers (biome > oxlint > eslint; not all at once)
    - `lua_ls`: Lua language server
    - `json`: JSON language server
-   - `ty` / `ruff`: Astral Python stack (types + lint/format)
+   - `basedpyright` / `ruff`: default Python type checking and lint/format stack (`ty` is optional)
+   - `ruby_lsp`: Ruby language server
    - `gopls`: Go language server
    - `tailwindcss`: Tailwind CSS language server
 
@@ -804,6 +766,9 @@ You can also manually create a `.nvim-config.lua` file:
 
 -- TypeScript LSP: default is "vtsls"; set "ts_ls" only for legacy typescript-language-server
 vim.g.lsp_typescript_server = "vtsls"
+
+-- Python type checker: default is "basedpyright"; "ty" remains available
+vim.g.lsp_python_server = "basedpyright"
 
 -- Optional: force JS linter (default auto: nearest dir, biome > oxlint > eslint)
 -- vim.g.lsp_js_linter = "biome" -- or "oxlint" | "eslint" | false
@@ -826,7 +791,7 @@ vim.opt.tabstop = 2
 vim.opt.shiftwidth = 2
 ```
 
-This file is not tracked by git, making it perfect for project-specific customizations.
+After creating or editing the file, review it in Neovim and run `:trust`. Trust is content-sensitive, so changed files must be reviewed again.
 
 </details>
 
@@ -935,12 +900,7 @@ Note that some plugins like `avante.nvim`, `copilot-chat`, and `scooter` will di
 
 ## Uninstall
 
-```sh
-  rm -rf ~/.config/nvim
-  rm -rf ~/.local/share/nvim
-  rm -rf ~/.cache/nvim
-  rm -rf ~/.local/state/nvim
-```
+Use the parent dotfiles repository's unstow workflow rather than deleting the linked configuration directly.
 
 # Tips
 

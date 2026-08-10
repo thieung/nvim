@@ -191,6 +191,23 @@ return {
   },
   {
     "echasnovski/mini.files",
+    keys = {
+      {
+        "<leader>fm",
+        function()
+          local path = vim.api.nvim_buf_get_name(0)
+          require("mini.files").open(path ~= "" and path or vim.fn.getcwd(), false)
+        end,
+        desc = "Mini Files (buffer)",
+      },
+      {
+        "<leader>fM",
+        function()
+          require("mini.files").open(vim.fn.getcwd(), false)
+        end,
+        desc = "Mini Files (cwd)",
+      },
+    },
     opts = {
       mappings = {
         close = "q",

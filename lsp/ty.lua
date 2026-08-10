@@ -1,6 +1,5 @@
 local Lsp = require "utils.lsp"
--- Astral ty: type checker + language server (replaces basedpyright/pyright).
--- Install: uv tool install ty@latest
+-- Astral ty: optional type-checking server selected with vim.g.lsp_python_server = "ty".
 local cmd = Lsp.ty_cmd() or { "tiny-nvim-ty-unavailable" }
 return {
   cmd = cmd,

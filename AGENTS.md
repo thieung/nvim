@@ -14,18 +14,16 @@ Notable 0.13 notes for agents:
   vscode-neovim reveals the VS Code explorer instead
 - `lua/utils/flash_hacks.lua` patches flash.nvim SearchState until upstream PR #496 lands
   (preload is skipped automatically once installed `flash/hacks.lua` contains `SearchState`)
-- Default TS LSP is `vtsls`; Python is `ty` + `ruff`; JS lint is nearest-dir biome/oxlint/eslint
+- Default TS LSP is `vtsls`; Python is `basedpyright` + `ruff` (`ty` optional); JS lint is nearest-dir biome/oxlint/eslint
 - Startup prepends `~/.local/bin` to `PATH` (no trailing empty component) for uv/mise tools
 
 ## Build, Lint, Test
 
 ### Setup
 
-```bash
-# Install required external tools
-./scripts/install-tools.sh
+Global tools are managed by the parent dotfiles repository. The nested installers are intentionally disabled.
 
-# Plugin sync (run inside Neovim)
+```vim
 :Lazy sync
 ```
 
@@ -165,5 +163,6 @@ scripts/       install/setup scripts
 
 After changes, run:
 
-- `stylua .` for Lua formatting
-- `:checkhealth` in Neovim to confirm config health
+- `.auto/checks.sh` for static syntax and invariant checks
+- `stylua .` for Lua formatting when available
+- `:checkhealth` in Neovim 0.13 to confirm runtime health

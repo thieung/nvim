@@ -114,8 +114,17 @@ return {
     default_format_opts = {
       lsp_format = "fallback",
     },
-    -- Set up format-on-save
-    format_on_save = { lsp_format = "fallback", timeout_ms = 500 },
+    -- Set up format-on-save with buffer-local overrides.
+    format_on_save = function(bufnr)
+      local enabled = vim.b[bufnr].autoformat
+      if enabled == nil then
+        enabled = vim.g.autoformat ~= false
+      end
+      if not enabled then
+        return
+      end
+      return { lsp_format = "fallback", timeout_ms = 500 }
+    end,
   },
   init = function()
     vim.o.formatexpr = "v:lua.require'conform'.formatexpr()"

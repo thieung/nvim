@@ -8,9 +8,8 @@ local git_ignored = setmetatable({}, {
     local ret = {}
     if result.code == 0 then
       for line in vim.gsplit(result.stdout, "\n", { plain = true, trimempty = true }) do
-        -- Remove trailing slash
-        line = line:gsub("/$", "")
-        table.insert(ret, line)
+        local path = line:gsub("/$", "")
+        table.insert(ret, path)
       end
     end
 

@@ -5,7 +5,7 @@ vim.g.maplocalleader = "\\"
 -- This config uses oil.nvim (terminal) or VS Code explorer (vscode-neovim) instead.
 vim.g.loaded_nvim_dir_plugin = true
 
--- Prefer uv tool installs (ty/ruff) over Homebrew stubs that often shadow on PATH.
+-- Prefer uv/mise tool installs over Homebrew stubs that can shadow newer binaries on PATH.
 -- Avoid `local_bin:` when PATH is empty — a trailing empty PATH component means CWD on POSIX.
 do
   local local_bin = vim.fn.expand "~/.local/bin"
