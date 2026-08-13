@@ -45,10 +45,7 @@ local function validate_names(items, allowlist, label)
   end
 
   if #rejected > 0 then
-    vim.notify(
-      ("Ignoring unknown %s: %s"):format(label, table.concat(rejected, ", ")),
-      vim.log.levels.WARN
-    )
+    vim.notify(("Ignoring unknown %s: %s"):format(label, table.concat(rejected, ", ")), vim.log.levels.WARN)
   end
 
   return selected
