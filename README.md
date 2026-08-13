@@ -60,7 +60,7 @@ This checkout is the Neovim package inside the parent GNU Stow-based dotfiles re
 ./install.sh tools
 ```
 
-Plugin installation remains managed by lazy.nvim inside Neovim. The repository lockfile targets Neovim 0.13 and should not be regenerated with an older Neovim release.
+Plugin installation remains managed by lazy.nvim inside Neovim. Startup seeds a writable lockfile under `stdpath("state")` from the tracked `lazy-lock.json`, so Lazy operations do not mutate the repository. The tracked lock targets Neovim 0.13 and should not be regenerated with an older release.
 
 ## Health Checks & Debugging
 

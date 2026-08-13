@@ -1,7 +1,8 @@
 -- Bootstrap lazy.nvim
 local lazypath = vim.fn.stdpath "data" .. "/lazy/lazy.nvim"
 local lazyrepo = "https://github.com/folke/lazy.nvim.git"
-local lockpath = vim.fs.joinpath(vim.fn.stdpath "config", "lazy-lock.json")
+local tracked_lockpath = vim.fs.joinpath(vim.fn.stdpath "config", "lazy-lock.json")
+local lockpath = vim.fs.joinpath(vim.fn.stdpath "state", "lazy-lock.json")
 
 local function bootstrap_error(message, detail)
   vim.api.nvim_echo({
@@ -18,18 +19,35 @@ local function run_git(args)
   return vim.v.shell_error == 0, output
 end
 
-local function lazy_lock()
-  local file, open_error = io.open(lockpath, "r")
+local function read_file(path)
+  local file, open_error = io.open(path, "r")
   if not file then
     bootstrap_error("Failed to read lazy.nvim lockfile:", open_error)
   end
 
   local contents = file:read "*a"
   file:close()
+  return contents
+end
+
+local function seed_runtime_lock()
+  local contents = read_file(tracked_lockpath)
+  vim.fn.mkdir(vim.fs.dirname(lockpath), "p")
+  local file, open_error = io.open(lockpath, "w")
+  if not file then
+    bootstrap_error("Failed to seed runtime lazy.nvim lockfile:", open_error)
+  end
+  file:write(contents)
+  file:close()
+  return contents
+end
+
+local function lazy_lock()
+  local contents = seed_runtime_lock()
   local decoded, lock = pcall(vim.json.decode, contents)
   local entry = decoded and lock["lazy.nvim"] or nil
   if type(entry) ~= "table" or type(entry.branch) ~= "string" or type(entry.commit) ~= "string" then
-    bootstrap_error("Invalid lazy.nvim lock entry:", lockpath)
+    bootstrap_error("Invalid lazy.nvim lock entry:", tracked_lockpath)
   end
   if #entry.commit ~= 40 or not entry.commit:match "^%x+$" then
     bootstrap_error("Invalid lazy.nvim commit:", entry.commit)
@@ -91,6 +109,7 @@ end
 -- Setup lazy.nvim
 require("lazy").setup {
   spec = specs,
+  lockfile = lockpath,
   -- Configure any other settings here. See the documentation for more details.
   -- colorscheme that will be used when installing plugins.
   install = { colorscheme = { "habamax" } },
